@@ -1,32 +1,18 @@
-import logging
-
 from telethon import events
 from telethon.tl import types
-
-from ABH import ABH  # الكيان (العميل) من ملف ABH
-
-# ====== الإعدادات ======
-OWNER_ID = 1910015590   # المستلم للتنبيهات
-TARGET_ID = None        # None = مراقبة الحساب/البوت الذي يشغّل ABH، أو ضع آيدي بوت آخر
-# =======================
-
-log = logging.getLogger("bot_monitor")
-ME = None
-
-
-async def is_target(user_id):
-    global ME
-    if TARGET_ID:
-        return user_id == TARGET_ID
-    if ME is None:
-        ME = await ABH.get_me()
-    return user_id == ME.id
-
-
+from Resources import *
+from ABH import ABH
+async def channel_mention(update):
+  entity = await ABH.get_entity(types.PeerChannel(update.channel_id))
+  title = entity.title
+  if getattr(entity, "username", None):
+    url = f"https://t.me/{entity.username}"
+  else:
+    url = f"https://t.me/c/{update.channel_id}/1"
+  return f"[{title}]({url})"
 def status_of(p):
-    """يحوّل حالة العضوية إلى كلمة بسيطة."""
     if p is None:
-        return "none"
+        return "left"
     if isinstance(p, types.ChannelParticipantCreator):
         return "creator"
     if isinstance(p, types.ChannelParticipantAdmin):
@@ -38,96 +24,148 @@ def status_of(p):
     if isinstance(p, types.ChannelParticipantLeft):
         return "left"
     return "member"
-
-
 def admin_rights(p):
     r = getattr(p, "admin_rights", None)
     return {k for k, v in r.to_dict().items() if v is True} if r else set()
-
-
 def banned_rights(p):
     r = getattr(p, "banned_rights", None)
     return {k for k, v in r.to_dict().items() if v is True} if r else set()
-
-
-async def chat_name(peer):
-    try:
-        ent = await ABH.get_entity(peer)
-        return f"{getattr(ent, 'title', '')} ({ent.id})"
-    except Exception:
-        return f"ID {getattr(peer, 'channel_id', None) or getattr(peer, 'chat_id', '?')}"
-
-
-async def notify(text):
-    log.info(text.replace("\n", " | "))
-    try:
-        await ABH.send_message(OWNER_ID, text)
-    except Exception as e:
-        log.warning("تعذر إرسال التنبيه: %s", e)
-
-
-# ---------- المجموعات الخارقة (supergroups) والقنوات ----------
+rights_translation = {
+    "change_info": "تغيير معلومات المجموعة",
+    "ban_users": "حظر الأعضاء",
+    "invite_users": "دعوة أعضاء",
+    "pin_messages": "تثبيت الرسائل",
+    "add_admins": "إضافة مشرفين",
+    "manage_call": "إدارة المكالمات الصوتية",
+    "anonymous": "الوضع المتخفي",
+    'delete_messages': 'حذف الرسائل',
+    "manage_topics": "إدارة المواضيع",
+    'manage_ranks': 'تغيير الالقاب',
+}
+PERMISSIONS_AR = {
+    "send_messages": "إرسال الرسائل",
+    "send_plain": "إرسال النصوص",
+    "send_media": "إرسال الوسائط",
+    "send_photos": "إرسال الصور",
+    "send_videos": "إرسال الفيديوهات",
+    "send_roundvideos": "إرسال رسائل الفيديو (الدائرية)",
+    "send_audios": "إرسال الملفات الصوتية",
+    "send_voices": "إرسال البصمات الصوتية",
+    "send_docs": "إرسال الملفات والمستندات",
+    "send_stickers": "إرسال الملصقات",
+    "send_gifs": "إرسال الصور المتحركة (GIF)",
+    "send_games": "إرسال الألعاب",
+    "send_inline": "استخدام البوتات المضمنة (Inline)",
+    "send_polls": "إنشاء الاستفتاءات",
+    "send_reactions": "إضافة التفاعلات",
+    "embed_links": "معاينة الروابط",
+    "invite_users": "إضافة الأعضاء",
+    "pin_messages": "تثبيت الرسائل",
+    "change_info": "تغيير معلومات المجموعة",
+    "manage_topics": "إدارة المواضيع",
+    "edit_rank": "تعديل الألقاب",
+    "view_messages": "قراءة الرسائل (حظر من المجموعة)",
+}
 @ABH.on(events.Raw(types.UpdateChannelParticipant))
 async def on_channel_participant(update):
-    if not await is_target(update.user_id):
-        return
-
+    me = await bot()
+    if me.id != update.user_id:return
+    await hint(update)
     old = status_of(update.prev_participant)
     new = status_of(update.new_participant)
     gone = ("none", "left", "banned")
-    text = None
-
     if new == "banned":
-        text = "🚫 تم حظر/طرد البوت"
+        return await hint(f'''
+تم حظر البوت
+المجموعة: ( {channel_mention(update)} )
+ايديها: ( `{update.channel_id}` )
+بواسطة: ( {await ment(update.actor_id)} )
+ايديه: ( `{update.actor_id}` )
+الوقت: ( {update.date.strftime("%Y-%m-%d %H:%M")} )
+        ''')
     elif new in ("left", "none") and old not in gone:
-        text = "🚪 البوت خرج أو أُزيل من الدردشة"
+        return await hint(f'''
+غادرت من المجموعة
+المجموعة: ( {channel_mention(update)} )
+ايديها: ( `{update.channel_id}` )
+الوقت: ( {update.date.strftime("%Y-%m-%d %H:%M")} )
+        ''')
     elif old in gone and new not in gone:
-        text = "✅ تمت إضافة البوت" + (" كمشرف" if new == "admin" else "")
+        if new == 'admin':
+            await ABH.send_message(types.PeerChannel(update.channel_id), f"البوت شغال شكرا ( {await ment(update.actor_id)} )")
+            text = f'''
+ضافوني للمجموعه كمشرف
+المجموعة: ( {channel_mention(update)} )
+ايديها: ( `{update.channel_id}` )
+بواسطة: ( {await ment(update.actor_id)} )
+ايديه: ( `{update.actor_id}` )
+الوقت: ( {update.date.strftime("%Y-%m-%d %H:%M")} )
+        '''
+            return await hint(text)
+        else:
+            await ABH.send_message(types.PeerChannel(update.channel_id), f"عذرا عزيزي ( {await ment(update.actor_id)} ) \n احتاج ان اكون مشرف حته ابقه وياكم🌚")
+            await ABH(LeaveChannelRequest(update.channel_id))
     elif old in ("member", "restricted") and new == "admin":
-        text = "⬆️ تمت ترقية البوت إلى مشرف"
+        return await hint(f'''
+رفعوني بالمجموعة
+المجموعة: ( {channel_mention(update)} )
+ايديها: ( `{update.channel_id}` )
+بواسطة: ( {await ment(update.actor_id)} )
+ايديه: ( `{update.actor_id}` )
+الوقت: ( {update.date.strftime("%Y-%m-%d %H:%M")} )
+        ''')
     elif "restricted" in (old, new):
         before = banned_rights(update.prev_participant)
         after = banned_rights(update.new_participant)
         added, removed = after - before, before - after
         if added:
-            text = "⚠️ تم تقييد البوت:\n- " + "\n- ".join(sorted(added))
+            text = f'''
+غيروا صلاحياتي
+المجموعة: ( {channel_mention(update)} )
+ايديها: ( `{update.channel_id}` )
+بواسطة: ( {await ment(update.actor_id)} )
+ايديه: ( `{update.actor_id}` )
+الوقت: ( {update.date.strftime("%Y-%m-%d %H:%M")} )
+'''
         elif removed:
-            text = "✔️ رُفع بعض القيود عن البوت:\n+ " + "\n+ ".join(sorted(removed))
+            if not (send_messages in removed):
+                await ABH.send_message(types.PeerChannel(update.channel_id), "وداعا😁")
+            await ABH(LeaveChannelRequest(update.channel_id))
     elif old == "admin" and new in ("member", "restricted"):
-        text = "⬇️ تم سحب الإشراف من البوت بالكامل"
+        await ABH.send_message(types.PeerChannel(update.channel_id), "وداعا😁")
+        await ABH(LeaveChannelRequest(update.channel_id))
+        return await hint(f'''
+نزلوني من المجموعة
+المجموعة: ( {channel_mention(update)} )
+ايديها: ( `{update.channel_id}` )
+بواسطة: ( {await ment(update.actor_id)} )
+ايديه: ( `{update.actor_id}` )
+الوقت: ( {update.date.strftime("%Y-%m-%d %H:%M")} )
+        ''')
     elif old == "admin" and new == "admin":
         before = admin_rights(update.prev_participant)
         after = admin_rights(update.new_participant)
         lost, gained = before - after, after - before
+        list_add = []
+        list_del = []
         if lost:
-            text = "⚠️ نقصت صلاحيات البوت:\n- " + "\n- ".join(sorted(lost))
+            list_add = [rights_translation.get(right) for right in lost]
         elif gained:
-            text = "➕ زادت صلاحيات البوت:\n+ " + "\n+ ".join(sorted(gained))
-
-    if text:
-        name = await chat_name(types.PeerChannel(update.channel_id))
-        actor = f"\nبواسطة: {update.actor_id}" if update.actor_id else ""
-        await notify(f"{text}\nالدردشة: {name}{actor}")
-
-
-# ---------- المجموعات العادية (القديمة الصغيرة) ----------
-@ABH.on(events.Raw((
-    types.UpdateChatParticipantAdd,
-    types.UpdateChatParticipantDelete,
-    types.UpdateChatParticipantAdmin,
-)))
-async def on_chat_participant(update):
-    if not await is_target(update.user_id):
-        return
-
-    if isinstance(update, types.UpdateChatParticipantAdd):
-        text = "✅ تمت إضافة البوت"
-    elif isinstance(update, types.UpdateChatParticipantDelete):
-        text = "🚪 تم إخراج البوت"
-    elif update.is_admin:
-        text = "⬆️ تمت ترقية البوت إلى مشرف"
-    else:
-        text = "⬇️ تم سحب الإشراف من البوت"
-
-    name = await chat_name(types.PeerChat(update.chat_id))
-    await notify(f"{text}\nالدردشة: {name}")
+            list_del = [rights_translation.get(right) for right in gained]
+        text = f'''
+عدلوا صلاحياتي
+المجموعة: ( {channel_mention(update)} )
+ايديها: ( `{update.channel_id}` )
+بواسطة: ( {await ment(update.actor_id)} )
+ايديه: ( `{update.actor_id}` )
+الوقت: ( {update.date.strftime("%Y-%m-%d %H:%M")} )
+        '''
+        if list_add:
+            rights = [PERMISSIONS_AR.get(right) for right in list_add]
+            text += '\nالصلاحيات المضافة:'
+            text += '👍🏾\n'.join(rights)
+        elif list_del:
+            rights = [PERMISSIONS_AR.get(right) for right in list_del]
+            text += '\nالصلاحيات المحذوفة:'
+            text += '👎\n'.join(rights)
+        return await hint(text)
