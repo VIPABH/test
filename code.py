@@ -68,9 +68,9 @@ PERMISSIONS_AR = {
 }
 @ABH.on(events.Raw(types.UpdateChannelParticipant))
 async def on_channel_participant(update):
-    me = await bot()
-    if me.id != update.user_id:return
     await hint(update)
+    me = await get_me()
+    if me.id != update.user_id:return
     old = status_of(update.prev_participant)
     new = status_of(update.new_participant)
     gone = ("none", "left", "banned")
