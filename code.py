@@ -85,6 +85,14 @@ async def on_channel_participant(update):
         text = "✅ تمت إضافة البوت" + (" كمشرف" if new == "admin" else "")
     elif old in ("member", "restricted") and new == "admin":
         text = "⬆️ تمت ترقية البوت إلى مشرف"
+    elif "restricted" in (old, new):
+        before = banned_rights(update.prev_participant)
+        after = banned_rights(update.new_participant)
+        added, removed = after - before, before - after
+        if added:
+            text = "⚠️ تم تقييد البوت:\n- " + "\n- ".join(sorted(added))
+        elif removed:
+            text = "✔️ رُفع بعض القيود عن البوت:\n+ " + "\n+ ".join(sorted(removed))
     elif old == "admin" and new in ("member", "restricted"):
         text = "⬇️ تم سحب الإشراف من البوت بالكامل"
     elif old == "admin" and new == "admin":
@@ -95,14 +103,6 @@ async def on_channel_participant(update):
             text = "⚠️ نقصت صلاحيات البوت:\n- " + "\n- ".join(sorted(lost))
         elif gained:
             text = "➕ زادت صلاحيات البوت:\n+ " + "\n+ ".join(sorted(gained))
-    elif "restricted" in (old, new):
-        before = banned_rights(update.prev_participant)
-        after = banned_rights(update.new_participant)
-        added, removed = after - before, before - after
-        if added:
-            text = "⚠️ تم تقييد البوت:\n- " + "\n- ".join(sorted(added))
-        elif removed:
-            text = "✔️ رُفع بعض القيود عن البوت:\n+ " + "\n+ ".join(sorted(removed))
 
     if text:
         name = await chat_name(types.PeerChannel(update.channel_id))
